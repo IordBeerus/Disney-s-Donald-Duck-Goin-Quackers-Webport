@@ -4,6 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link rel="icon" href="web/img/cover-icon.png">
+<script>
+  // GitHub Pages and similar hosts can't send the headers the emulator needs: sw.js adds them, after one reload.
+  window.gcwCoi = new Promise((ready) => {
+    if (self.crossOriginIsolated || !self.isSecureContext || !('serviceWorker' in navigator)) {
+      try { sessionStorage.removeItem('gq-coi'); } catch {}
+      return ready();
+    }
+    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+      let tried = false; try { tried = sessionStorage.getItem('gq-coi') === '1'; sessionStorage.setItem('gq-coi', '1'); } catch {}
+      if (tried) ready(); else location.reload();   // one reload, never a loop
+    }).catch(ready);
+  });
+</script>
 <title>Donald Duck: Goin' Quackers</title>
 <style>
   :root { color-scheme: dark; --bg:#14161c; --panel:#1d2029; --line:#2c3040; --text:#e6e8ee; --dim:#9aa1b2; --acc:#7c6cf0; --on:#f0c040; --display-ratio:calc(4 / 3); }
@@ -374,6 +387,16 @@
   #loader.error .fill { background:#e0566b; animation:none; }
   #loader.error .status { color:#ff9aa8; }
   #loader.noart .art, #loader.noart .bg { display:none; }
+  #loader .pick { margin-top:22px; }
+  #loader .pmsg { margin:0 0 16px; font-size:14px; line-height:1.5; color:#e4e0ff; }
+  #loader .pmsg b { color:#ffd23c; }
+  #loader .pbtn { all:unset; cursor:pointer; padding:12px 22px; border-radius:999px; font-weight:700; font-size:15px; color:#1a1240;
+    background: linear-gradient(180deg, #ffe066, #ffb020); box-shadow: 0 8px 24px #ffb02055; transition: transform .15s, box-shadow .15s; }
+  #loader .pbtn:hover { transform: translateY(-1px); box-shadow: 0 10px 30px #ffb02088; }
+  #loader .pbtn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  #loader .phint { margin:12px 0 0; font-size:12px; color:#a9a3d4; }
+  #loader.picking .bar, #loader.picking .row, #loader.picking .tip { display:none; }
+  #loader.drag .art { box-shadow: 0 0 0 4px #ffd23c, 0 30px 70px #000a; }
   #loader.noart { background: radial-gradient(1200px 700px at 50% 38%, #2c2466 0%, #17143a 45%, #0b0a1c 100%); }
   @media (max-width: 720px) { #loader .box { flex-direction:column; text-align:center; } #loader .art { width:min(52vw, 34vh); } #loader .row { justify-content:center; } }
   @media (prefers-reduced-motion: reduce) { #loader .art, #loader .art::after, #loader .disc, #loader .fill { animation:none; } }
@@ -485,6 +508,12 @@
       <p class="sub">Loading</p>
       <div class="bar"><div class="fill"></div></div>
       <div class="row"><span class="status"><i class="disc" aria-hidden="true"></i>Getting ready…</span><span class="pct">0%</span></div>
+      <div class="pick" hidden>
+        <p class="pmsg">Choose your copy of <b>Goin' Quackers</b>: the .zip, or the disc image inside it (.rvz, .iso…). It's read on your computer and kept in this browser, so you only do this once.</p>
+        <button type="button" class="pbtn">Choose game file</button>
+        <p class="phint">or drop the file anywhere on this page</p>
+        <input type="file" class="pfile" accept=".zip,.iso,.gcm,.rvz,.gcz,.ciso,.wia" hidden>
+      </div>
       <p class="tip"></p>
     </div>
   </div>

@@ -9,9 +9,17 @@ A one-game player for **Disney's Donald Duck: Goin' Quackers** (GameCube) that r
 - Plays only Goin' Quackers: no game shelf, file picker or drag-and-drop.
 - Skips the 3D console screen and boots straight into the game.
 - Adds a loading screen with a progress bar (reading the disc, starting the emulator, booting the game) and control tips.
+- Asks for your copy of the game once (zip or disc image) and keeps it in the browser, so later visits start right away.
+- Works on static hosts such as GitHub Pages.
 - Comes with a Windows launcher (`Play.bat`) that stores the game inside the folder and serves it locally.
 
-## Play (Windows)
+## Play in your browser
+
+Open the site (for example on GitHub Pages) in Chrome or Edge. The first time, click **Choose game file** and pick your copy of the game: the `.zip` or the disc image inside it. It's read on your computer, never uploaded, and kept in the browser's own storage, so every visit after that starts the game straight away. Clearing the site's data in your browser removes it.
+
+Hosts like GitHub Pages can't send the headers the emulator needs, so a small service worker (`sw.js`) adds them; the page reloads once on the first visit to switch this on.
+
+## Play on Windows with Play.bat
 
 1. Download this repository (**Code → Download ZIP**) and extract it anywhere.
 2. Double-click **`Play.bat`**.
@@ -39,7 +47,7 @@ A game controller works too: plug it in and press a button. **F5** saves a state
 
 ## Other systems
 
-`Play.bat` is Windows-only, but the page itself runs anywhere. Put your disc in `game/` (for example `game/goin-quackers.rvz`), create `game/game.json` containing `{"file":"goin-quackers.rvz"}`, and serve the folder with the cross-origin isolation headers the emulator needs (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`), for example with `tools/serve.py` from gamecube-webgpu.
+The hosted page works on any system with Chrome or Edge. To self-host with the game on the server for your own use, put your disc in `game/` (for example `game/goin-quackers.rvz`), create `game/game.json` containing `{"file":"goin-quackers.rvz"}`, and serve the folder with the cross-origin isolation headers the emulator needs (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`), for example with `tools/serve.py` from gamecube-webgpu.
 
 ## License and credits
 

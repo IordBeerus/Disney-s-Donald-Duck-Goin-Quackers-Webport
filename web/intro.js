@@ -10,6 +10,7 @@ let busy = false;
 // ---- the 3D console ----
 import { coverFor } from './covers.js';
 import { unlockAudio } from '../audio/audio.js';
+import { loadStored, importDisc } from './disc.js';
 const gc = Promise.resolve(null);   // no console screen in this build: the game starts straight away
 
 // ---- remembered discs (file handles kept in IndexedDB; Chrome and Edge only) ----
@@ -125,7 +126,7 @@ addEventListener('pointermove', (e) => {
 addEventListener('pointerup', () => { dragX = null; setTimeout(() => { dragged = false; }); });
 addEventListener('resize', layout);
 // no file picker or drag-and-drop in this build: dropping a file on the page does nothing
-for (const ev of ['dragover', 'drop']) addEventListener(ev, (e) => { e.preventDefault(); e.stopImmediatePropagation(); }, true);
+for (const ev of ['dragover', 'drop']) addEventListener(ev, (e) => e.preventDefault());
 
 // once a disc is in, the status line is a power button too
 hint.addEventListener('click', (e) => { if (chosen && intro.classList.contains('loaded')) powerOn(e); });
@@ -443,6 +444,7 @@ const loader = {
     if (status) this.el.querySelector('.status').lastChild.textContent = status;
   },
   fail(text) {
+    this.el.classList.remove('picking');
     this.el.classList.add('error');
     this.el.querySelector('.sub').textContent = 'Something went wrong';
     this.el.querySelector('.status').lastChild.textContent = text;
@@ -481,22 +483,66 @@ function fetchDisc(url, onProgress) {
 }
 const MB = (n) => (n / 1048576).toFixed(0);
 
+// Ask the visitor for their copy of the game (button, or drop it on the page). Resolves with a File.
+function askForGame(message) {
+  const pick = loader.el.querySelector('.pick'), input = pick.querySelector('.pfile');
+  loader.el.classList.add('picking'); pick.hidden = false;
+  loader.el.querySelector('.sub').textContent = message ? 'Try again' : 'Add your game';
+  if (message) pick.querySelector('.pmsg').textContent = message;
+  return new Promise((resolve) => {
+    const take = (f) => { if (!f) return; cleanup(); resolve(f); };
+    const onPick = () => take(input.files[0]);
+    const onClick = () => { input.value = ''; input.click(); };
+    const onOver = (e) => { e.preventDefault(); loader.el.classList.add('drag'); };
+    const onLeave = () => loader.el.classList.remove('drag');
+    const onDrop = (e) => { e.preventDefault(); onLeave(); take(e.dataTransfer.files[0]); };
+    const cleanup = () => {
+      input.removeEventListener('change', onPick); pick.querySelector('.pbtn').removeEventListener('click', onClick);
+      loader.el.removeEventListener('dragover', onOver); loader.el.removeEventListener('dragleave', onLeave); loader.el.removeEventListener('drop', onDrop);
+      loader.el.classList.remove('picking'); pick.hidden = true; loader.el.querySelector('.sub').textContent = 'Loading';
+    };
+    input.addEventListener('change', onPick); pick.querySelector('.pbtn').addEventListener('click', onClick);
+    loader.el.addEventListener('dragover', onOver); loader.el.addEventListener('dragleave', onLeave); loader.el.addEventListener('drop', onDrop);
+  });
+}
+
 (async () => {
-  try {
-    const r = await fetch('game/game.json', { cache: 'no-store' });
-    if (r.ok) { const g = await r.json(); if (g.file) { GAME.name = g.file; GAME.url = 'game/' + encodeURIComponent(g.file); } }
-  } catch { /* fall back to the default name */ }
+  await window.gcwCoi;   // on GitHub Pages the page may reload once here to turn on the emulator's headers
   intro.hidden = true;
   document.body.classList.add('playing');
   $('drop').textContent = '';
-  // 1. the disc: 0-60%
-  loader.set(2, 'Reading the disc…');
-  let disc;
-  try {
-    disc = await fetchDisc(GAME.url, (f, got, total) => loader.set(2 + f * 58, `Reading the disc… ${MB(got)} / ${MB(total)} MB`));
-  } catch {
-    loader.fail('Game file not found. Close this tab and the black window, then run Play.bat again.');
+  if (!self.crossOriginIsolated) {
+    loader.fail("This browser can't run the emulator from this address. Open it in Chrome or Edge, or run Play.bat.");
     return;
+  }
+  // 1. the disc: 0-60%. First the copy Play.bat keeps next to the page, then the copy kept in this
+  //    browser from an earlier visit, and only then ask for it (once).
+  let disc = null;
+  loader.set(2, 'Looking for the game…');
+  try {
+    const r = await fetch('game/game.json', { cache: 'no-store' });
+    if (r.ok) {
+      const g = await r.json();
+      if (g.file) {
+        const url = 'game/' + encodeURIComponent(g.file);
+        disc = await fetchDisc(url, (f, got, total) => loader.set(2 + f * 58, `Reading the disc… ${MB(got)} / ${MB(total)} MB`));
+        GAME.name = g.file;
+      }
+    }
+  } catch { disc = null; }
+  if (!disc) {
+    const stored = await loadStored();
+    if (stored) { disc = stored.file; GAME.name = stored.name; loader.set(60, 'Found your game'); }
+  }
+  for (let message = ''; !disc;) {
+    const file = await askForGame(message);
+    loader.shown = 0;
+    loader.set(2, /\.zip$/i.test(file.name) ? 'Unpacking the zip…' : 'Copying the disc…');
+    try {
+      const got = await importDisc(file, (f, n, total) =>
+        loader.set(2 + f * 58, `${/\.zip$/i.test(file.name) ? 'Unpacking the zip' : 'Copying the disc'}… ${MB(n)} / ${MB(total)} MB`));
+      disc = got.file; GAME.name = got.name;
+    } catch (e) { message = e?.message || 'That file could not be read. Try again.'; }
   }
   // 2. the emulator core: 60-85%   3. the game's first pictures: 85-100%
   loader.set(60, 'Starting the emulator…');
