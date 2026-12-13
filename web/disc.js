@@ -27,7 +27,7 @@ export async function forgetStored() {
 
 const counter = (total, onProgress) => {
   let n = 0;
-  return new TransformStream({ transform(chunk, ctl) { n += chunk.byteLength; onProgress(Math.min(1, n / total), n, total); ctl.enqueue(chunk); } });
+  return new TransformStream({ transform(chunk, ctl) { n += chunk.byteLength; onProgress?.(total > 0 ? Math.min(1, n / total) : 0, n, total); ctl.enqueue(chunk); } });
 };
 
 // Find the disc inside a zip: returns { name, stream, total } (stream gives the unpacked bytes).
@@ -69,21 +69,16 @@ async function openZip(file) {
   const lh = new DataView(await file.slice(best.lho, best.lho + 30).arrayBuffer());
   const start = best.lho + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
   const raw = file.slice(start, start + best.csize);
-  if (best.method === 0) return { name: best.name, stream: () => raw.stream(), total: best.csize, inputTotal: best.csize };
+  if (best.method === 0) return { name: best.name, stream: () => raw.stream(), total: best.csize };
   if (best.method !== 8 || typeof DecompressionStream !== 'function')
     throw new Error("This browser can't unpack that zip. Unzip it first and choose the disc file inside.");
-  return { name: best.name, stream: (onIn) => raw.stream().pipeThrough(onIn).pipeThrough(new DecompressionStream('deflate-raw')), total: best.usize, inputTotal: best.csize, deflated: true };
+  return { name: best.name, stream: () => raw.stream().pipeThrough(new DecompressionStream('deflate-raw')), total: best.usize };
 }
 
-// Take the file the visitor chose and keep the disc in this browser. Returns { file, name }.
-export async function importDisc(file, onProgress) {
-  let src;
-  if (/\.zip$/i.test(file.name)) src = await openZip(file);
-  else if (DISC_RE.test(file.name)) src = { name: file.name, stream: () => file.stream(), total: file.size, inputTotal: file.size };
-  else throw new Error('Choose the game zip or a disc image (.iso, .rvz, .gcm…).');
-  const name = 'goin-quackers' + EXT(src.name);
-  const progressIn = counter(src.inputTotal, onProgress);
-  const stream = src.deflated ? src.stream(progressIn) : src.stream().pipeThrough(progressIn);
+// Keep a disc image in this browser's storage as `name`. Returns { file, name }.
+// Used for a file the visitor chose (importDisc) and for the parts the site keeps (parts.js).
+export async function storeDisc({ name, stream, total, onProgress }) {
+  const counted = stream.pipeThrough(counter(total || 0, onProgress));
 
   try { await navigator.storage.persist?.(); } catch { /* the browser decides */ }
   const dir = await storeDir(true);
@@ -95,9 +90,9 @@ export async function importDisc(file, onProgress) {
       w = await fh.createWritable?.();
     } catch { w = null; }
   }
-  if (!w) return { file: await new Response(stream).blob(), name };   // no storage here: play this visit only
+  if (!w) return { file: await new Response(counted).blob(), name };   // no storage here: play this visit only
   try {
-    await stream.pipeTo(w);
+    await counted.pipeTo(w);
   } catch (e) {
     await forgetStored();
     if (e?.name === 'QuotaExceededError') throw new Error('Not enough free disk space for the browser to keep the game (it needs about 1 GB).');
@@ -107,4 +102,13 @@ export async function importDisc(file, onProgress) {
   const info = await (await dir.getFileHandle('disc.json', { create: true })).createWritable();
   await info.write(JSON.stringify({ name, size: stored.size })); await info.close();
   return { file: stored, name };
+}
+
+// Take the file the visitor chose and keep the disc in this browser. Returns { file, name }.
+export async function importDisc(file, onProgress) {
+  let src;
+  if (/\.zip$/i.test(file.name)) src = await openZip(file);
+  else if (DISC_RE.test(file.name)) src = { name: file.name, stream: () => file.stream(), total: file.size };
+  else throw new Error('Choose the game zip or a disc image (.iso, .rvz, .gcm…).');
+  return storeDisc({ name: 'goin-quackers' + EXT(src.name), stream: src.stream(), total: src.total, onProgress });
 }

@@ -11,6 +11,7 @@ let busy = false;
 import { coverFor } from './covers.js';
 import { unlockAudio } from '../audio/audio.js';
 import { loadStored, importDisc } from './disc.js';
+import { loadFromParts } from './parts.js';
 const gc = Promise.resolve(null);   // no console screen in this build: the game starts straight away
 
 // ---- remembered discs (file handles kept in IndexedDB; Chrome and Edge only) ----
@@ -515,9 +516,10 @@ function askForGame(message) {
     loader.fail("This browser can't run the emulator from this address. Open it in Chrome or Edge, or run Play.bat.");
     return;
   }
-  // 1. the disc: 0-60%. First the copy Play.bat keeps next to the page, then the copy kept in this
-  //    browser from an earlier visit, and only then ask for it (once).
-  let disc = null;
+  // 1. the disc: 0-60%. First the copy Play.bat keeps next to the page, then the parts this site
+  //    keeps (disc/manifest.json), then the copy kept in this browser from an earlier visit, and only
+  //    then ask for it (once).
+  let disc = null, discError = '';
   loader.set(2, 'Looking for the game…');
   try {
     const r = await fetch('game/game.json', { cache: 'no-store' });
@@ -531,10 +533,18 @@ function askForGame(message) {
     }
   } catch { disc = null; }
   if (!disc) {
+    try {
+      disc = await loadFromParts((f, got, total) =>
+        loader.set(2 + f * 58, `Downloading the disc… ${MB(got)} / ${MB(total)} MB`));
+      if (disc) GAME.name = disc.name;
+    } catch (e) { discError = e?.message || 'The disc could not be downloaded.'; }
+  }
+  if (!disc) {
     const stored = await loadStored();
     if (stored) { disc = stored.file; GAME.name = stored.name; loader.set(60, 'Found your game'); }
   }
-  for (let message = ''; !disc;) {
+  let message = discError;
+  for (; !disc;) {
     const file = await askForGame(message);
     loader.shown = 0;
     loader.set(2, /\.zip$/i.test(file.name) ? 'Unpacking the zip…' : 'Copying the disc…');
