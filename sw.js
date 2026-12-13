@@ -10,7 +10,10 @@ self.addEventListener('fetch', (event) => {
   if (req.cache === 'only-if-cached' && req.mode !== 'same-origin') return;
   if (new URL(req.url).origin !== self.location.origin) return;
   event.respondWith((async () => {
-    const res = await fetch(req);
+    // always check for a newer copy (GitHub Pages otherwise lets browsers reuse files for 10 minutes)
+    const res = await (req.mode === 'navigate'
+      ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
+      : fetch(new Request(req, { cache: 'no-cache' })));
     if (res.status === 0 || res.type === 'opaque') return res;
     const headers = new Headers(res.headers);
     headers.set('Cross-Origin-Opener-Policy', 'same-origin');
