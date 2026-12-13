@@ -1,0 +1,11 @@
+# your own game file and artwork stay on your computer
+game/
+web/img/cover.jpg
+web/img/cover-icon.png
+*.iso
+*.rvz
+*.gcm
+*.gcz
+*.ciso
+*.wia
+*.zip
